@@ -1,0 +1,106 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>云端邮差 · 星岛来信</title>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body{margin:0;background:#102039;color:#fff6d5;font: bold 16px system-ui;display:grid;place-items:center;min-height:100vh;min-height:100dvh}
+main{width:min(100vw,960px,165vh);position:relative}
+header,nav{display:flex;align-items:center;justify-content:space-between;padding:10px 3%;gap:10px}
+canvas{width:100%;display:block;border-radius:16px;background:#6abeef}
+button{font:inherit;color:white;background:#304b71;border:2px solid #6686a2;border-radius:18px;padding:8px 14px;box-shadow:0 4px #081729}
+nav button{height:68px;width:22%;font-size:24px}
+#jump{margin-left:auto;width:32%;background:#ff8556;color:#351f32;border-color:#ffcf89}
+button:active{transform:translateY(3px)}
+p{text-align:center;font-size:14px;color:#b8d8ec}
+@media(orientation:landscape) and (max-height:600px){main{width:min(100vw,177.7vh)}header,nav{position:absolute;width:100%;z-index:1}header{top:0;text-shadow:1px 2px #163450;font-size:14px;padding:4px 2%}nav{bottom:0;opacity:.78;padding:5px 2%}nav button{height:48px;width:15%}#jump{width:21%}p{display:none}}
+</style><main><header>云端邮差 <span id="hud"></span><button id="retry">重来</button></header>
+<canvas width="800" height="450" id="scene"></canvas>
+<nav><button id="left">◀</button><button id="right">▶</button><button id="jump">跳跃</button></nav>
+<p>按住左右移动 · 连按两次可二段跳 · 踩扁小怪<br>电脑用方向键和空格，横屏玩视野更大</p></main>
+<script>
+const $=id=>document.getElementById(id),c=$('scene').getContext('2d'),keys={},pal=[['#60bbec','#ffefd0','#82bacc','#418b98','#72df96'],['#ff917d','#ffe4a6','#cc849a','#854e81','#ffd062'],['#383283','#bc9ee8','#7269b3','#434678','#54dfcc']];
+let level=0,p,land,stars,bugs,end,cam,t=0,mode,flag,checkpoint,buffer,grace,flash;
+function reset(){
+ land=[];stars=[];bugs=[];let x=0;
+ let ys=[[345,305,260,322,280,228,295,338,272,310],[345,270,315,225,290,210,282,335,240,185,265,320],[345,256,188,262,332,236,170,258,330,224,155,230,302,250]][level];
+ ys.forEach((y,i)=>{
+ let w=i===0?390:i===ys.length-1?340:175+(i*37%100)-level*24;
+ land.push({x,y,w});if(i&&i<ys.length-1){
+ stars.push({x:x+w/2,y:y-69});
+ if(i%3!==1&&i!==Math.floor(ys.length/2))bugs.push({x:x+w/2,y:y-14,l:x+w*.24,r:x+w*.55,v:1+level*.38});
+ }
+ x+=w+80+level*28+i*29%70;
+ });
+ flag=land[Math.floor(ys.length/2)];end=land[land.length-1];checkpoint=false;mode='play';spawn()
+}
+function spawn(){let a=checkpoint?flag:land[0];p={x:a.x+62,y:a.y,v:0,u:0,j:0,d:1};buffer=0;grace=6;flash=30;cam=Math.max(0,p.x-210)}
+function press(k){
+ if(k==='jump'&&!keys.jump){if(mode==='done'){level=(level+1)%3;reset()}else buffer=9}
+ keys[k]=true
+}
+function clear(){for(let k in keys)keys[k]=false;buffer=0}
+for(let k of ['left','right','jump']){
+ let b=$(k);b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);press(k)};
+ b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>keys[k]=false;
+}
+$('retry').onclick=reset;window.onblur=clear;document.onvisibilitychange=clear;
+let map={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'jump',Space:'jump',KeyA:'left',KeyD:'right',KeyW:'jump'};
+onkeydown=e=>{if(map[e.code]){e.preventDefault();if(!e.repeat)press(map[e.code])}};
+onkeyup=e=>keys[map[e.code]]=false;
+function step(){
+ t++;if(mode!=='play')return;
+ if(flash)flash--;
+ let d=(keys.right?1:0)-(keys.left?1:0);if(d)p.d=d;
+ p.u+=(d*5.2-p.u)*.28;p.x=Math.max(14,p.x+p.u);
+ if(buffer>0&&(grace||p.j<2)){p.v=-11.7;p.j=grace?1:2;grace=buffer=0}
+ if(buffer)buffer--;if(grace)grace--;
+ let old=p.y;p.v+=.57;p.y+=p.v;
+ for(let a of land)if(p.x>a.x-10&&p.x<a.x+a.w+10&&old<=a.y&&p.y>=a.y){
+ p.y=a.y;p.v=0;p.j=0;grace=6;if(a===flag)checkpoint=true;
+ if(a===end&&p.x>end.x+160)mode='done';
+ }
+ if(p.y>510)return spawn();
+ for(let b of bugs){
+ if(b.dead)continue;b.x+=b.v;if(b.x<b.l||b.x>b.r)b.v*=-1;
+ if(Math.abs(p.x-b.x)<27&&p.y>b.y-14&&p.y<b.y+40){
+ if(p.v>0&&old<=b.y-5){b.dead=true;p.v=-9;p.j=1}
+ else if(!flash)return spawn()
+ }}
+ for(let s of stars)if(Math.hypot(p.x-s.x,p.y-19-s.y)<32)s.got=true;
+ cam+=(Math.min(end.x+end.w-800,Math.max(0,p.x-262))-cam)*.12
+}
+function box(x,y,w,h,f){c.fillStyle=f;c.fillRect(x,y,w,h)}
+function dot(x,y,r,f){c.fillStyle=f;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
+function label(s,x,y,n,f='#fff7db'){c.fillStyle=f;c.textAlign='center';c.font='bold '+n+'px sans-serif';c.fillText(s,x,y)}
+function draw(){
+ let [a,b,m,n,g]=pal[level],ink='#253057',cream='#fff7db',red='#f65955',gold='#ffe45c';
+ let sky=c.createLinearGradient(0,0,0,400);sky.addColorStop(0,a);sky.addColorStop(1,b);box(0,0,800,450,sky);
+ dot(635,103,57,'#ffffff33');dot(635,103,43,cream);
+ for(let i=0;i<23;i++){let x=(i*247+4000-cam*.18)%1150-130,y=58+i*83%167;
+ if(level===2)dot(x,y,2,cream);else if(i%3===0){for(let j=0;j<4;j++)dot(x+j*24,y-[0,13,6,0][j],22,'#ffffffb0')}}
+ for(let j=0;j<2;j++)for(let i=0;i<10;i++){
+ let x=i*156-(cam*(.25+j*.23))%624-90,y=248+j*80+Math.sin(i*4.71)*42;
+ dot(x,y+100,119,j?n:m);box(x-118,y+100,236,200,j?n:m)}
+ c.save();c.translate(-Math.round(cam),0);
+ for(let {x,y,w} of land){
+ box(x,y,w,480,ink);box(x+5,y+9,w-10,460,'#595077');
+ for(let j=13;j<w-16;j+=32)box(x+j,y+31+j%29,12,9,'#75648a');
+ box(x-4,y,w+8,20,ink);box(x-3,y,w+6,14,g);box(x-3,y,w+6,4,cream);
+ for(let j=9;j<w-7;j+=20)dot(x+j,y+12,7,g);
+ }
+ box(flag.x+37,flag.y-90,5,90,cream);box(flag.x+42,flag.y-90,54,31,checkpoint?red:ink);label('✦',flag.x+68,flag.y-67,22);
+ let ex=end.x+200,ey=end.y;box(ex-6,ey-70,12,70,ink);box(ex-32,ey-94,64,53,red);label('✉',ex,ey-57,34);label('投递',ex,ey-105,18,ink);
+ for(let s of stars)if(!s.got){let y=s.y+5*Math.sin(t*.07+s.x);dot(s.x,y,19,'#fff7bf77');label('★',s.x,y+11,34,'#bf6529');label('★',s.x,y+9,32,gold)}
+ for(let q of bugs)if(!q.dead){let {x,y}=q;dot(x-10,y+10,5,red);dot(x+10,y+10,5,red);dot(x,y,16,ink);for(let i of [-6,6])dot(x+i,y,3,cream)}
+ c.save();c.translate(p.x,p.y);c.scale(p.d,1);
+ let walk=p.v?4:Math.sin(t*.34)*p.u*.8;
+ box(-12,-10,9,9-walk,ink);box(4,-10,9,9+walk,ink);
+ box(-11,-25,23,18,'#ed863a');box(-17,-21,13,13,'#98482f');box(-16,-20,11,5,cream);
+ box(-28,-28+walk*.4,23,7,red);box(-13,-30,26,8,red);
+ for(let i of [-9,7]){box(i-4,-55,9,23,cream);box(i-2,-51,4,13,'#ffa79a')}
+ dot(1,-34,15,cream);dot(9,-35,2.6,ink);dot(3,-30,3,'#ffb597');box(-14,-46,33,5,ink);box(-12,-51,23,7,'#3965ad');dot(4,-48,3,gold);c.restore();
+ if(p.x<260&&!checkpoint){box(102,154,222,64,'#233358dd');label(['晴空草甸','落日峡谷','星夜山谷'][level],213,181,21);label('向右出发，把信送到红邮筒',213,204,15)}
+ c.restore();
+ let count=stars.filter(s=>s.got).length;$('hud').textContent='第 '+(level+1)+' 关  ·  ★ '+count+'/'+stars.length;
+ if(mode==='done'){box(0,0,800,450,'#142142bb');label(level===2?'三封信，全部送达！':'投递成功！',400,190,42);label(level===2?'最后一封写给你：今天也很想你。':'收集了 '+count+' 颗星星',400,237,23,gold);label(level===2?'按跳跃重新出发':'按跳跃进入下一关',400,290,22)}
+}
+reset();let prev=0,acc=0;function frame(now){acc+=Math.min(80,now-prev);prev=now;while(acc>=1000/60){step();acc-=1000/60}draw();requestAnimationFrame(frame)}requestAnimationFrame(frame)
+</script></html>
